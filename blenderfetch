@@ -1,0 +1,91 @@
+#!/bin/bash
+# blenderfetch — interactive downloader/installer for Blender daily builds (Linux)
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# - fetches the build list from builder.blender.org
+# - verifies sha256 checksums before installing
+# - maintains ~/Applications/blender/latest symlink
+# - regenerates the user desktop entry (with version) on every install
+
+set -e
+
+BUILDER_URL="https://builder.blender.org/download/daily/"
+INSTALL_DIR="${HOME}/Applications/blender"
+DESKTOP_FILE="${HOME}/.local/share/applications/blenderfetch.desktop"
+
+echo "Fetching available Blender builds..."
+BUILDS=$(curl -sf "$BUILDER_URL" | grep -oE "https://cdn\.builder\.blender\.org/download/daily/blender-[^\"]+linux\.x86_64-release\.tar\.xz" | sort -u)
+
+if [ -z "$BUILDS" ]; then
+    echo "Failed to fetch build list. The builder.blender.org page layout may have changed."
+    exit 1
+fi
+
+# Select build
+if command -v fzf &>/dev/null; then
+    SELECTED=$(echo "$BUILDS" | fzf --prompt="Select Blender build: ")
+else
+    echo "$BUILDS" | nl
+    read -rp "Enter number: " NUM
+    SELECTED=$(echo "$BUILDS" | sed -n "${NUM}p")
+fi
+
+if [ -z "$SELECTED" ]; then
+    echo "No build selected."
+    exit 1
+fi
+
+FILENAME=$(basename "$SELECTED")
+mkdir -p "$INSTALL_DIR"
+cd "$INSTALL_DIR"
+
+echo "Downloading $FILENAME..."
+if command -v axel &>/dev/null; then
+    axel -n 4 "$SELECTED"
+else
+    wget "$SELECTED"
+fi
+
+echo "Downloading checksum..."
+curl -sfO "${SELECTED}.sha256" || { echo "Failed to download checksum file."; exit 1; }
+
+echo "Verifying checksum..."
+sha256sum -c "${FILENAME}.sha256" || { echo "Checksum verification FAILED — aborting."; rm -f "$FILENAME" "${FILENAME}.sha256"; exit 1; }
+rm -f "${FILENAME}.sha256"
+
+echo "Extracting..."
+tar -xf "$FILENAME"
+rm -f "$FILENAME"
+
+EXTRACTED_DIR="${FILENAME%.tar.xz}"
+if [ ! -d "$EXTRACTED_DIR" ]; then
+    EXTRACTED_DIR=$(ls -dt blender-*/ | head -1)
+fi
+
+VERSION=$(echo "$EXTRACTED_DIR" | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)
+[ -z "$VERSION" ] && VERSION="alpha"
+
+# Create/update symlink for latest
+ln -sfn "$EXTRACTED_DIR" "$INSTALL_DIR/latest"
+
+# Regenerate desktop entry so the launcher never points at a stale build
+mkdir -p "$(dirname "$DESKTOP_FILE")"
+cat > "$DESKTOP_FILE" <<EOF
+[Desktop Entry]
+Comment=3D modeling, animation, rendering and post-production
+Keywords=3d;cg;modeling;animation;painting;sculpting;texturing;video editing;video tracking;rendering;render engine;cycles;python;
+Terminal=false
+Type=Application
+PrefersNonDefaultGPU=true
+Categories=Graphics;3DGraphics;
+MimeType=application/x-blender;
+StartupWMClass=Blender
+Exec=$INSTALL_DIR/latest/blender
+Icon=$INSTALL_DIR/latest/blender.svg
+Name=Blender $VERSION (daily)
+EOF
+update-desktop-database "$(dirname "$DESKTOP_FILE")" 2>/dev/null || true
+
+echo "Blender installed to: $INSTALL_DIR/$EXTRACTED_DIR"
+echo "Latest symlink: $INSTALL_DIR/latest"
+echo "Desktop entry: $DESKTOP_FILE (Blender $VERSION (daily))"
