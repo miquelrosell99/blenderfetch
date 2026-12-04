@@ -40,7 +40,9 @@ Or run it directly from the repo:
 ## Usage
 
 ```bash
-blenderfetch
+blenderfetch              # interactive install
+blenderfetch --help       # show help
+blenderfetch --version    # show version
 ```
 
 1. Pick a build from the list.
