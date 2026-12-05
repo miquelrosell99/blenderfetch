@@ -85,7 +85,20 @@ echo "Downloading checksum..."
 curl -sfO "${SELECTED}.sha256" || { echo "Failed to download checksum file."; exit 1; }
 
 echo "Verifying checksum..."
-sha256sum -c "${FILENAME}.sha256" || { echo "Checksum verification FAILED — aborting."; rm -f "$FILENAME" "${FILENAME}.sha256"; exit 1; }
+# The builder serves the bare hash (no filename), so compare hashes directly
+# instead of sha256sum -c; awk '{print $1}' also tolerates the hash+filename format
+EXPECTED=$(awk '{print $1}' "${FILENAME}.sha256")
+if ! echo "$EXPECTED" | grep -qE '^[0-9a-f]{64}$'; then
+    echo "Unexpected checksum file format — aborting."
+    rm -f "$FILENAME" "${FILENAME}.sha256"
+    exit 1
+fi
+ACTUAL=$(sha256sum "$FILENAME" | awk '{print $1}')
+if [ "$EXPECTED" != "$ACTUAL" ]; then
+    echo "Checksum verification FAILED — aborting."
+    rm -f "$FILENAME" "${FILENAME}.sha256"
+    exit 1
+fi
 rm -f "${FILENAME}.sha256"
 
 echo "Extracting..."
