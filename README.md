@@ -11,8 +11,11 @@ A from-scratch rewrite of the abandoned `blender-dl` script.
 
 ## Features
 
-- Lists all current Linux x86_64 daily builds from the official Blender builder
+- Lists all current Linux x86_64 daily builds from the official Blender builder,
+  sorted newest-first so the freshest build is always the default pick
 - Interactive selection via `fzf`, with a numbered-menu fallback
+- Non-interactive `--latest [channel]` mode for scripts and cron/systemd auto-updates
+  (channels: `alpha`, `beta`, `candidate`, `stable`)
 - SHA-256 checksum verification before anything is installed (aborts and cleans up on mismatch)
 - Parallel downloads via `axel` when available, `wget` otherwise
 - Maintains `~/Applications/blender/latest` symlink
@@ -40,10 +43,17 @@ Or run it directly from the repo:
 ## Usage
 
 ```bash
-blenderfetch              # interactive install
-blenderfetch --latest     # download the newest build, no prompt
-blenderfetch --help       # show help
-blenderfetch --version    # show version
+blenderfetch                    # interactive install (newest build listed first)
+blenderfetch --latest           # install the newest build, no prompts
+blenderfetch --latest stable    # newest build of one channel: alpha, beta, candidate, stable
+blenderfetch --help             # show help
+blenderfetch --version          # show version
+```
+
+Example cron entry keeping the newest alpha installed weekly:
+
+```cron
+17 4 * * 1  blenderfetch --latest alpha >/dev/null
 ```
 
 1. Pick a build from the list.
