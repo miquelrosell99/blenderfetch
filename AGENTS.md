@@ -6,7 +6,7 @@ Single-file bash script that downloads and installs Blender daily builds on Linu
 
 - `blenderfetch` — the script (this is the whole product)
 - `PKGBUILD` — Arch package; builds from the repo's git tags (`makepkg -si`)
-- `.gitignore` — makepkg artifacts (src/, pkg/, *.pkg.tar.*)
+- `.gitignore` — makepkg artifacts (src/, pkg/, /blenderfetch-*/, *.pkg.tar.*)
 - `README.md` — user docs
 - `LICENSE` — AGPL-3.0-or-later
 
