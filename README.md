@@ -41,6 +41,7 @@ Or run it directly from the repo:
 
 ```bash
 blenderfetch              # interactive install
+blenderfetch --latest     # download the newest build, no prompt
 blenderfetch --help       # show help
 blenderfetch --version    # show version
 ```

@@ -24,10 +24,12 @@ Usage:
 Options:
   -h, --help      Show this help and exit
   -v, --version   Show version and exit
+  -l, --latest    Non-interactive: download the newest build, no prompt
 
 What it does:
   1. Fetches the build list from $BUILDER_URL
-  2. Lets you pick a build (fzf if available, numbered menu otherwise)
+  2. Lets you pick a build (fzf if available, numbered menu otherwise);
+     skipped entirely with --latest
   3. Downloads with axel (if available) or wget
   4. Verifies the sha256 checksum (aborts and cleans up on mismatch)
   5. Extracts to $INSTALL_DIR/
@@ -41,9 +43,11 @@ License: AGPL-3.0-or-later — https://github.com/miquelrosell99/blenderfetch
 EOF
 }
 
+LATEST=0
 case "${1:-}" in
     -h|--help) usage; exit 0 ;;
     -v|--version) echo "blenderfetch $VERSION"; exit 0 ;;
+    -l|--latest) LATEST=1 ;;
     "") ;;
     *) echo "Unknown option: $1" >&2; echo "Try 'blenderfetch --help'." >&2; exit 2 ;;
 esac
@@ -57,7 +61,10 @@ if [ -z "$BUILDS" ]; then
 fi
 
 # Select build
-if command -v fzf &>/dev/null; then
+if [ "$LATEST" = "1" ]; then
+    SELECTED=$(echo "$BUILDS" | sort -uV | tail -n 1)
+    echo "Latest build: $SELECTED"
+elif command -v fzf &>/dev/null; then
     SELECTED=$(echo "$BUILDS" | fzf --prompt="Select Blender build: ")
 else
     echo "$BUILDS" | nl
