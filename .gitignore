@@ -1,4 +1,5 @@
 # makepkg artifacts
 /src/
 /pkg/
+/blenderfetch-*/
 *.pkg.tar.*
