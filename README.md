@@ -17,7 +17,7 @@ A from-scratch rewrite of the abandoned `blender-dl` script.
 - Non-interactive `--latest [channel]` mode for scripts and cron/systemd auto-updates
   (channels: `alpha`, `beta`, `candidate`, `stable`)
 - SHA-256 checksum verification before anything is installed (aborts and cleans up on mismatch)
-- Parallel downloads via `axel` when available, `wget` otherwise
+- Parallel downloads via `axel` when available, `curl` otherwise
 - Maintains `~/Applications/blender/latest` symlink
 - Regenerates a `.desktop` entry (with the detected version) on every install,
   so the app launcher never points at a stale build

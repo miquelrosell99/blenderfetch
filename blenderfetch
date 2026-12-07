@@ -31,7 +31,7 @@ What it does:
   1. Fetches the build list from $BUILDER_URL (sorted newest-first)
   2. Lets you pick a build (fzf if available, numbered menu otherwise),
      or picks automatically with --latest
-  3. Downloads with axel (if available) or wget
+  3. Downloads with axel (if available) or curl
   4. Verifies the sha256 checksum (aborts and cleans up on mismatch)
   5. Extracts to $INSTALL_DIR/
   6. Updates the $INSTALL_DIR/latest symlink
@@ -76,6 +76,13 @@ if [ -n "$LATEST" ] && ! echo "$LATEST" | grep -qE '^[a-z]+$'; then
     exit 2
 fi
 
+for cmd in curl tar sha256sum; do
+    if ! command -v "$cmd" &>/dev/null; then
+        echo "Missing required dependency: $cmd" >&2
+        exit 1
+    fi
+done
+
 echo "Fetching available Blender builds..."
 BUILDS=$(curl -sf "$BUILDER_URL" | grep -oE "https://cdn\.builder\.blender\.org/download/daily/blender-[^\"]+linux\.x86_64-release\.tar\.xz" | sort -Vru)
 
@@ -103,6 +110,10 @@ elif command -v fzf &>/dev/null; then
 else
     echo "$BUILDS" | nl
     read -rp "Enter number: " NUM
+    if ! [[ "$NUM" =~ ^[0-9]+$ ]] || [ "$NUM" -lt 1 ] || [ "$NUM" -gt "$(echo "$BUILDS" | wc -l)" ]; then
+        echo "Invalid selection."
+        exit 1
+    fi
     SELECTED=$(echo "$BUILDS" | sed -n "${NUM}p")
 fi
 
@@ -117,9 +128,9 @@ cd "$INSTALL_DIR"
 
 echo "Downloading $FILENAME..."
 if command -v axel &>/dev/null; then
-    axel -n 4 "$SELECTED"
+    axel -n 4 "$SELECTED" || { echo "Download failed." >&2; rm -f "$FILENAME" "$FILENAME.st"; exit 1; }
 else
-    wget "$SELECTED"
+    curl -fLO "$SELECTED" || { echo "Download failed." >&2; rm -f "$FILENAME"; exit 1; }
 fi
 
 echo "Downloading checksum..."
@@ -143,7 +154,7 @@ fi
 rm -f "${FILENAME}.sha256"
 
 echo "Extracting..."
-tar -xf "$FILENAME"
+tar -xf "$FILENAME" || { echo "Extraction failed — cleaning up." >&2; rm -rf "${FILENAME%.tar.xz}" "$FILENAME"; exit 1; }
 rm -f "$FILENAME"
 
 EXTRACTED_DIR="${FILENAME%.tar.xz}"
