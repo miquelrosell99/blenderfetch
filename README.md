@@ -43,12 +43,15 @@ Or run it directly from the repo:
 ## Usage
 
 ```bash
-blenderfetch                    # interactive install (newest build listed first)
-blenderfetch --latest           # install the newest build, no prompts
-blenderfetch --latest stable    # newest build of one channel: alpha, beta, candidate, stable
-blenderfetch --help             # show help
-blenderfetch --version          # show version
+blenderfetch                 # interactive install (newest build listed first)
+blenderfetch -l              # install the newest build, no prompts
+blenderfetch -l stable       # newest build of one channel: alpha, beta, candidate, stable
+blenderfetch -h              # show help
+blenderfetch -v              # show version
 ```
+
+Every option has a short and a long form: `-h`/`--help`, `-v`/`--version`,
+`-l`/`--latest [channel]`.
 
 Example cron entry keeping the newest alpha installed weekly:
 
