@@ -30,6 +30,14 @@ A from-scratch rewrite of the abandoned `blender-dl` script.
 
 ## Install
 
+Arch Linux — build and install the package from this repo:
+
+```bash
+makepkg -si
+```
+
+Or install just the script manually:
+
 ```bash
 sudo install -m 755 blenderfetch /usr/local/bin/blenderfetch
 ```
