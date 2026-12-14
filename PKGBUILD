@@ -1,7 +1,7 @@
 # Maintainer: Miquel Rosell <miquelroselltarrago@gmail.com>
 
 pkgname=blenderfetch
-pkgver=1.1.0
+pkgver=1.2.0
 pkgrel=1
 pkgdesc="Interactive downloader and installer for Blender daily builds"
 arch=('any')

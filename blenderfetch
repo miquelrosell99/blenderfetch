@@ -1,5 +1,6 @@
 #!/bin/bash
-# blenderfetch — interactive downloader/installer for Blender daily builds (Linux)
+# blenderfetch — interactive downloader/installer for Blender daily builds
+# (Linux native; Windows via Git Bash / MSYS2)
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
 # - fetches the build list from builder.blender.org
@@ -9,14 +10,26 @@
 
 set -e
 
-VERSION="1.1.0"
+VERSION="1.2.0"
 BUILDER_URL="https://builder.blender.org/download/daily/"
 INSTALL_DIR="${HOME}/Applications/blender"
 DESKTOP_FILE="${HOME}/.local/share/applications/blenderfetch.desktop"
 
+# Platform detection: Windows builds run under Git Bash / MSYS2 / Cygwin
+case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*) PLATFORM="windows" ;;
+    *) PLATFORM="linux" ;;
+esac
+
+if [ "$PLATFORM" = "windows" ]; then
+    BUILD_REGEX='blender-[^"]+windows\.amd64-release\.zip'
+else
+    BUILD_REGEX='blender-[^"]+linux\.x86_64-release\.tar\.xz'
+fi
+
 usage() {
     cat <<EOF
-blenderfetch $VERSION — interactive downloader/installer for Blender daily builds (Linux)
+blenderfetch $VERSION — interactive downloader/installer for Blender daily builds (Linux, Windows)
 
 Usage:
   blenderfetch [option]
@@ -34,11 +47,14 @@ What it does:
   3. Downloads with axel (if available) or curl
   4. Verifies the sha256 checksum (aborts and cleans up on mismatch)
   5. Extracts to $INSTALL_DIR/
-  6. Updates the $INSTALL_DIR/latest symlink
-  7. Regenerates $DESKTOP_FILE
+  6. Updates the $INSTALL_DIR/latest symlink (Linux) / junction (Windows)
+  7. Regenerates $DESKTOP_FILE (Linux only)
 
-Requirements: bash, curl, tar, sha256sum (coreutils).
-Optional: fzf (fuzzy selection), axel (parallel downloads).
+Platform: auto-detected. Linux fetches linux.x86_64 tar.xz builds;
+Windows (Git Bash / MSYS2) fetches windows.amd64 zip builds.
+
+Requirements: bash, curl, tar, sha256sum (coreutils); unzip on Windows.
+Optional: fzf (fuzzy selection), axel (parallel downloads, Linux).
 
 License: AGPL-3.0-or-later — https://github.com/miquelrosell99/blenderfetch
 EOF
@@ -82,9 +98,14 @@ for cmd in curl tar sha256sum; do
         exit 1
     fi
 done
+# Windows archives are zips (Git Bash tar is GNU tar and cannot read them)
+if [ "$PLATFORM" = "windows" ] && ! command -v unzip &>/dev/null; then
+    echo "Missing required dependency: unzip" >&2
+    exit 1
+fi
 
 echo "Fetching available Blender builds..."
-BUILDS=$(curl -sf "$BUILDER_URL" | grep -oE "https://cdn\.builder\.blender\.org/download/daily/blender-[^\"]+linux\.x86_64-release\.tar\.xz" | sort -Vru)
+BUILDS=$(curl -sf "$BUILDER_URL" | grep -oE "https://cdn\.builder\.blender\.org/download/daily/${BUILD_REGEX}" | sort -Vru)
 
 if [ -z "$BUILDS" ]; then
     echo "Failed to fetch build list. The builder.blender.org page layout may have changed."
@@ -153,11 +174,23 @@ if [ "$EXPECTED" != "$ACTUAL" ]; then
 fi
 rm -f "${FILENAME}.sha256"
 
+strip_archive_ext() {
+    case "$1" in
+        *.tar.xz) printf '%s' "${1%.tar.xz}" ;;
+        *.zip) printf '%s' "${1%.zip}" ;;
+        *) printf '%s' "$1" ;;
+    esac
+}
+
 echo "Extracting..."
-tar -xf "$FILENAME" || { echo "Extraction failed — cleaning up." >&2; rm -rf "${FILENAME%.tar.xz}" "$FILENAME"; exit 1; }
+if [ "$PLATFORM" = "windows" ]; then
+    unzip -q "$FILENAME" || { echo "Extraction failed — cleaning up." >&2; rm -rf "$(strip_archive_ext "$FILENAME")" "$FILENAME"; exit 1; }
+else
+    tar -xf "$FILENAME" || { echo "Extraction failed — cleaning up." >&2; rm -rf "$(strip_archive_ext "$FILENAME")" "$FILENAME"; exit 1; }
+fi
 rm -f "$FILENAME"
 
-EXTRACTED_DIR="${FILENAME%.tar.xz}"
+EXTRACTED_DIR=$(strip_archive_ext "$FILENAME")
 if [ ! -d "$EXTRACTED_DIR" ]; then
     EXTRACTED_DIR=$(ls -dt blender-*/ | head -1)
 fi
@@ -165,10 +198,21 @@ fi
 VERSION=$(echo "$EXTRACTED_DIR" | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)
 [ -z "$VERSION" ] && VERSION="alpha"
 
-# Create/update symlink for latest
-ln -sfn "$EXTRACTED_DIR" "$INSTALL_DIR/latest"
+# Create/update symlink (Linux) or directory junction (Windows) for latest
+if [ "$PLATFORM" = "windows" ]; then
+    # Plain `ln -s` under Git Bash silently creates a copy (or fails), which
+    # would leave `latest` pointing at a stale snapshot. A directory junction
+    # via mklink /J needs no admin rights and behaves like a symlink for dirs.
+    rm -rf "$INSTALL_DIR/latest" 2>/dev/null || true
+    cmd //c mklink //J "$(cygpath -w "$INSTALL_DIR/latest")" "$(cygpath -w "$INSTALL_DIR/$EXTRACTED_DIR")" >/dev/null \
+        || { echo "Failed to create the 'latest' junction." >&2; exit 1; }
+else
+    ln -sfn "$EXTRACTED_DIR" "$INSTALL_DIR/latest"
+fi
 
 # Regenerate desktop entry so the launcher never points at a stale build
+# (Linux only — Windows has no .desktop mechanism)
+if [ "$PLATFORM" != "windows" ]; then
 mkdir -p "$(dirname "$DESKTOP_FILE")"
 cat > "$DESKTOP_FILE" <<EOF
 [Desktop Entry]
@@ -185,7 +229,12 @@ Icon=$INSTALL_DIR/latest/blender.svg
 Name=Blender $VERSION (daily)
 EOF
 update-desktop-database "$(dirname "$DESKTOP_FILE")" 2>/dev/null || true
+fi
 
 echo "Blender installed to: $INSTALL_DIR/$EXTRACTED_DIR"
-echo "Latest symlink: $INSTALL_DIR/latest"
-echo "Desktop entry: $DESKTOP_FILE (Blender $VERSION (daily))"
+if [ "$PLATFORM" = "windows" ]; then
+    echo "Latest junction: $INSTALL_DIR/latest  (run: \"$INSTALL_DIR/latest/blender.exe\")"
+else
+    echo "Latest symlink: $INSTALL_DIR/latest"
+    echo "Desktop entry: $DESKTOP_FILE (Blender $VERSION (daily))"
+fi
