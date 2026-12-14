@@ -25,6 +25,8 @@ A from-scratch rewrite of the abandoned `blender-dl` script.
   junction via `mklink /J` (Windows, no admin rights required)
 - Regenerates a `.desktop` entry (with the detected version) on every install on Linux,
   so the app launcher never points at a stale build
+- `--register` makes the installed build the handler for `.blend` files:
+  registry ProgId + app Capabilities on Windows, MIME type + `xdg-mime` on Linux
 
 ## Requirements
 
@@ -59,12 +61,25 @@ Or run it directly from the repo:
 blenderfetch                 # interactive install (newest build listed first)
 blenderfetch -l              # install the newest build, no prompts
 blenderfetch -l stable       # newest build of one channel: alpha, beta, candidate, stable
+blenderfetch -r              # make the installed build the default .blend handler
 blenderfetch -h              # show help
 blenderfetch -v              # show version
 ```
 
 Every option has a short and a long form: `-h`/`--help`, `-v`/`--version`,
-`-l`/`--latest [channel]`.
+`-l`/`--latest [channel]`, `-r`/`--register`.
+
+On Windows, `--register` writes a per-user ProgId (`blenderfetch.blend`) and
+app Capabilities under `HKCU\Software\Classes` (no admin rights needed). If a
+previous "Open with" choice for `.blend` already exists, Windows protects it
+(`UserChoice` key, not writable programmatically) — pick **Blender (daily)**
+once in Settings > Apps > Default apps (or right-click a `.blend` > Open with)
+and it becomes the default from then on; re-running `blenderfetch -r` after
+installing a newer build keeps everything pointing at `latest`.
+
+On Linux, `--register` installs a user-level MIME definition for
+`application/x-blender`, regenerates the desktop entry (now with `%f`), and
+runs `xdg-mime default` so `.blend` files open with the daily build.
 
 Example cron entry keeping the newest alpha installed weekly:
 

@@ -10,7 +10,7 @@
 
 set -e
 
-VERSION="1.2.0"
+VERSION="1.3.0"
 BUILDER_URL="https://builder.blender.org/download/daily/"
 INSTALL_DIR="${HOME}/Applications/blender"
 DESKTOP_FILE="${HOME}/.local/share/applications/blenderfetch.desktop"
@@ -39,6 +39,8 @@ Options:
   -v, --version           Show version and exit
   -l, --latest [channel]  Install the newest build without prompting; optionally
                           filter by channel (alpha, beta, candidate, stable)
+  -r, --register          Register the installed build as the default app for
+                          .blend files (no download)
 
 What it does:
   1. Fetches the build list from $BUILDER_URL (sorted newest-first)
@@ -60,13 +62,119 @@ License: AGPL-3.0-or-later — https://github.com/miquelrosell99/blenderfetch
 EOF
 }
 
+# Regenerate the user desktop entry so the launcher never points at a stale
+# build. Optional argument overrides the displayed version.
+write_desktop_entry() {
+    local ver="${1:-$VERSION}"
+    mkdir -p "$(dirname "$DESKTOP_FILE")"
+    cat > "$DESKTOP_FILE" <<EOF
+[Desktop Entry]
+Comment=3D modeling, animation, rendering and post-production
+Keywords=3d;cg;modeling;animation;painting;sculpting;texturing;video editing;video tracking;rendering;render engine;cycles;python;
+Terminal=false
+Type=Application
+PrefersNonDefaultGPU=true
+Categories=Graphics;3DGraphics;
+MimeType=application/x-blender;
+StartupWMClass=Blender
+Exec=$INSTALL_DIR/latest/blender %f
+Icon=$INSTALL_DIR/latest/blender.svg
+Name=Blender $ver (daily)
+EOF
+    update-desktop-database "$(dirname "$DESKTOP_FILE")" 2>/dev/null || true
+}
+
+# Version of the build currently under INSTALL_DIR/latest (for --register
+# when the script version would otherwise leak into the desktop entry name)
+installed_version() {
+    local link_target
+    link_target=$(ls -dt "$INSTALL_DIR"/blender-*/ 2>/dev/null | head -1)
+    basename "$link_target" 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1
+}
+
+# Register the installed build as the default application for .blend files
+register_association() {
+    local ver
+    ver=$(installed_version)
+    [ -z "$ver" ] && ver="daily"
+
+    if [ "$PLATFORM" = "windows" ]; then
+        if [ ! -f "$INSTALL_DIR/latest/blender.exe" ]; then
+            echo "No Blender install found at $INSTALL_DIR/latest — run 'blenderfetch --latest' first." >&2
+            exit 1
+        fi
+        # All keys go to HKCU (no admin rights needed). Capabilities +
+        # RegisteredApplications make the build show up in Settings > Default
+        # apps and in "Open with" dialogs. A per-user "Open with" choice
+        # (UserChoice) overrides Software\Classes and is write/delete-protected
+        # by Windows, so it cannot be changed programmatically — the script
+        # detects it and points at the one-time manual switch instead.
+        # The registration is written from a temporary batch file because cmd's
+        # %1..%9 expansion mangles a literal "%1" passed on the command line.
+        local target bat
+        target="$(cygpath -w "$INSTALL_DIR/latest")"
+        bat="${TMPDIR:-/tmp}/blenderfetch-reg-$$.bat"
+        cat > "$bat" <<EOF
+@echo off
+reg add "HKCU\Software\Classes\blenderfetch.blend" /ve /d "Blender $ver (daily)" /f >nul
+reg add "HKCU\Software\Classes\blenderfetch.blend\DefaultIcon" /ve /d "$target\blender.exe,0" /f >nul
+reg add "HKCU\Software\Classes\blenderfetch.blend\shell\open\command" /ve /d "\"$target\blender.exe\" \"%%1\"" /f >nul
+reg add "HKCU\Software\Classes\.blend" /ve /d "blenderfetch.blend" /f >nul
+reg add "HKCU\Software\blenderfetch\Capabilities" /v ApplicationName /d "Blender (daily)" /f >nul
+reg add "HKCU\Software\blenderfetch\Capabilities" /v ApplicationDescription /d "Blender daily build (installed by blenderfetch)" /f >nul
+reg add "HKCU\Software\blenderfetch\Capabilities\FileAssociations" /v .blend /d "blenderfetch.blend" /f >nul
+reg add "HKCU\Software\RegisteredApplications" /v "Blender (daily)" /d "Software\blenderfetch\Capabilities" /f >nul
+EOF
+        cmd //c "$(cygpath -w "$bat")" || { rm -f "$bat"; echo "Failed to write registry keys." >&2; exit 1; }
+        rm -f "$bat"
+        echo "Registered 'Blender $ver (daily)' as a .blend handler (current user):"
+        echo "  $INSTALL_DIR/latest/blender.exe"
+        if cmd //c reg query 'HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\.blend\UserChoice' >/dev/null 2>&1; then
+            echo
+            echo "Windows already has a per-user 'Open with' choice for .blend, which is"
+            echo "protected and overrides this registration. To make the daily build the"
+            echo "default, choose it once: Settings > Apps > Default apps > Blender (daily),"
+            echo "or right-click a .blend > Open with > Blender (daily) > Always."
+        else
+            echo "Double-clicking a .blend file will now open it with this build."
+        fi
+    else
+        # Install a user-level MIME definition and point xdg-mime at our entry
+        local mime_dir
+        mime_dir="$HOME/.local/share/mime"
+        mkdir -p "$mime_dir/packages"
+        cat > "$mime_dir/packages/blenderfetch-blender.xml" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-blender">
+    <comment>Blender 3D file</comment>
+    <glob pattern="*.blend"/>
+  </mime-type>
+</mime-info>
+EOF
+        if command -v update-mime-database &>/dev/null; then
+            update-mime-database "$mime_dir"
+        fi
+        write_desktop_entry "$ver"
+        if command -v xdg-mime &>/dev/null; then
+            xdg-mime default "$(basename "$DESKTOP_FILE")" application/x-blender
+            echo ".blend files now open with $(basename "$DESKTOP_FILE") (Blender $ver daily)."
+        else
+            echo "xdg-mime not found — set $(basename "$DESKTOP_FILE") as the default for" >&2
+            echo "application/x-blender in your file manager instead." >&2
+        fi
+    fi
+}
+
 LATEST=""
 LATEST_SET=0
+REGISTER=0
 
 while [ $# -gt 0 ]; do
     case "$1" in
         -h|--help) usage; exit 0 ;;
         -v|--version) echo "blenderfetch $VERSION"; exit 0 ;;
+        -r|--register) REGISTER=1 ;;
         -l|--latest)
             LATEST_SET=1
             if [ $# -ge 2 ] && [ "${2#-}" = "$2" ]; then
@@ -90,6 +198,11 @@ done
 if [ -n "$LATEST" ] && ! echo "$LATEST" | grep -qE '^[a-z]+$'; then
     echo "Invalid channel: '$LATEST' (letters only, e.g. alpha, beta, candidate, stable)" >&2
     exit 2
+fi
+
+if [ "$REGISTER" -eq 1 ]; then
+    register_association
+    exit 0
 fi
 
 for cmd in curl tar sha256sum; do
@@ -213,22 +326,7 @@ fi
 # Regenerate desktop entry so the launcher never points at a stale build
 # (Linux only — Windows has no .desktop mechanism)
 if [ "$PLATFORM" != "windows" ]; then
-mkdir -p "$(dirname "$DESKTOP_FILE")"
-cat > "$DESKTOP_FILE" <<EOF
-[Desktop Entry]
-Comment=3D modeling, animation, rendering and post-production
-Keywords=3d;cg;modeling;animation;painting;sculpting;texturing;video editing;video tracking;rendering;render engine;cycles;python;
-Terminal=false
-Type=Application
-PrefersNonDefaultGPU=true
-Categories=Graphics;3DGraphics;
-MimeType=application/x-blender;
-StartupWMClass=Blender
-Exec=$INSTALL_DIR/latest/blender
-Icon=$INSTALL_DIR/latest/blender.svg
-Name=Blender $VERSION (daily)
-EOF
-update-desktop-database "$(dirname "$DESKTOP_FILE")" 2>/dev/null || true
+    write_desktop_entry
 fi
 
 echo "Blender installed to: $INSTALL_DIR/$EXTRACTED_DIR"
