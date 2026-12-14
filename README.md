@@ -20,6 +20,7 @@ A from-scratch rewrite of the abandoned `blender-dl` script.
 - Non-interactive `--latest [channel]` mode for scripts and cron/systemd auto-updates
   (channels: `alpha`, `beta`, `candidate`, `stable`)
 - SHA-256 checksum verification before anything is installed (aborts and cleans up on mismatch)
+- Skips the download/extraction entirely when the selected build is already installed
 - Parallel downloads via `axel` when available, `curl` otherwise (Linux)
 - Maintains `~/Applications/blender/latest` as a symlink (Linux) or directory
   junction via `mklink /J` (Windows, no admin rights required)

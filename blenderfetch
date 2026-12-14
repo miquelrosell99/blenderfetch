@@ -10,7 +10,7 @@
 
 set -e
 
-VERSION="1.3.0"
+VERSION="1.3.1"
 BUILDER_URL="https://builder.blender.org/download/daily/"
 INSTALL_DIR="${HOME}/Applications/blender"
 DESKTOP_FILE="${HOME}/.local/share/applications/blenderfetch.desktop"
@@ -256,37 +256,6 @@ if [ -z "$SELECTED" ]; then
     exit 1
 fi
 
-FILENAME=$(basename "$SELECTED")
-mkdir -p "$INSTALL_DIR"
-cd "$INSTALL_DIR"
-
-echo "Downloading $FILENAME..."
-if command -v axel &>/dev/null; then
-    axel -n 4 "$SELECTED" || { echo "Download failed." >&2; rm -f "$FILENAME" "$FILENAME.st"; exit 1; }
-else
-    curl -fLO "$SELECTED" || { echo "Download failed." >&2; rm -f "$FILENAME"; exit 1; }
-fi
-
-echo "Downloading checksum..."
-curl -sfO "${SELECTED}.sha256" || { echo "Failed to download checksum file."; exit 1; }
-
-echo "Verifying checksum..."
-# The builder serves the bare hash (no filename), so compare hashes directly
-# instead of sha256sum -c; awk '{print $1}' also tolerates the hash+filename format
-EXPECTED=$(awk '{print $1}' "${FILENAME}.sha256")
-if ! echo "$EXPECTED" | grep -qE '^[0-9a-f]{64}$'; then
-    echo "Unexpected checksum file format — aborting."
-    rm -f "$FILENAME" "${FILENAME}.sha256"
-    exit 1
-fi
-ACTUAL=$(sha256sum "$FILENAME" | awk '{print $1}')
-if [ "$EXPECTED" != "$ACTUAL" ]; then
-    echo "Checksum verification FAILED — aborting."
-    rm -f "$FILENAME" "${FILENAME}.sha256"
-    exit 1
-fi
-rm -f "${FILENAME}.sha256"
-
 strip_archive_ext() {
     case "$1" in
         *.tar.xz) printf '%s' "${1%.tar.xz}" ;;
@@ -295,17 +264,53 @@ strip_archive_ext() {
     esac
 }
 
-echo "Extracting..."
-if [ "$PLATFORM" = "windows" ]; then
-    unzip -q "$FILENAME" || { echo "Extraction failed — cleaning up." >&2; rm -rf "$(strip_archive_ext "$FILENAME")" "$FILENAME"; exit 1; }
-else
-    tar -xf "$FILENAME" || { echo "Extraction failed — cleaning up." >&2; rm -rf "$(strip_archive_ext "$FILENAME")" "$FILENAME"; exit 1; }
-fi
-rm -f "$FILENAME"
+FILENAME=$(basename "$SELECTED")
+mkdir -p "$INSTALL_DIR"
+cd "$INSTALL_DIR"
 
 EXTRACTED_DIR=$(strip_archive_ext "$FILENAME")
-if [ ! -d "$EXTRACTED_DIR" ]; then
-    EXTRACTED_DIR=$(ls -dt blender-*/ | head -1)
+
+if [ -d "$EXTRACTED_DIR" ]; then
+    echo "$EXTRACTED_DIR is already installed — skipping download and extraction."
+else
+    echo "Downloading $FILENAME..."
+    if command -v axel &>/dev/null; then
+        axel -n 4 "$SELECTED" || { echo "Download failed." >&2; rm -f "$FILENAME" "$FILENAME.st"; exit 1; }
+    else
+        curl -fLO "$SELECTED" || { echo "Download failed." >&2; rm -f "$FILENAME"; exit 1; }
+    fi
+
+    echo "Downloading checksum..."
+    curl -sfO "${SELECTED}.sha256" || { echo "Failed to download checksum file."; exit 1; }
+
+    echo "Verifying checksum..."
+    # The builder serves the bare hash (no filename), so compare hashes directly
+    # instead of sha256sum -c; awk '{print $1}' also tolerates the hash+filename format
+    EXPECTED=$(awk '{print $1}' "${FILENAME}.sha256")
+    if ! echo "$EXPECTED" | grep -qE '^[0-9a-f]{64}$'; then
+        echo "Unexpected checksum file format — aborting."
+        rm -f "$FILENAME" "${FILENAME}.sha256"
+        exit 1
+    fi
+    ACTUAL=$(sha256sum "$FILENAME" | awk '{print $1}')
+    if [ "$EXPECTED" != "$ACTUAL" ]; then
+        echo "Checksum verification FAILED — aborting."
+        rm -f "$FILENAME" "${FILENAME}.sha256"
+        exit 1
+    fi
+    rm -f "${FILENAME}.sha256"
+
+    echo "Extracting..."
+    if [ "$PLATFORM" = "windows" ]; then
+        unzip -oq "$FILENAME" || { echo "Extraction failed — cleaning up." >&2; rm -rf "$EXTRACTED_DIR" "$FILENAME"; exit 1; }
+    else
+        tar -xf "$FILENAME" || { echo "Extraction failed — cleaning up." >&2; rm -rf "$EXTRACTED_DIR" "$FILENAME"; exit 1; }
+    fi
+    rm -f "$FILENAME"
+
+    if [ ! -d "$EXTRACTED_DIR" ]; then
+        EXTRACTED_DIR=$(ls -dt blender-*/ | head -1)
+    fi
 fi
 
 VERSION=$(echo "$EXTRACTED_DIR" | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)
